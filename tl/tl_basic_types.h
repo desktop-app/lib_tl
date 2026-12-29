@@ -11,6 +11,7 @@
 #include "base/bytes.h"
 
 #include <QtCore/QVector>
+#include <algorithm>
 
 namespace tl {
 namespace details {
@@ -549,7 +550,41 @@ public:
 		if (!Reader<Prime>::Has(1, from, end) || cons != id_vector) {
 			return false;
 		}
-		auto count = Reader<Prime>::Get(from, end);
+		const auto count = Reader<Prime>::Get(from, end);
+		if constexpr (std::is_same_v<Prime, int32>
+			&& (Q_BYTE_ORDER == Q_LITTLE_ENDIAN)
+			&& (std::is_same_v<T, int_type>
+				|| std::is_same_v<T, long_type>
+				|| std::is_same_v<T, double_type>)) {
+			static_assert(std::is_trivially_copyable_v<T>);
+			static_assert(sizeof(T) == sizeof(T::v));
+			constexpr auto kWords = sizeof(T) / sizeof(Prime);
+			if (count > (end - from) / kWords) {
+				return false;
+			}
+			auto vector = QVector<T>(count);
+			if (count) {
+#ifdef Q_OS_WIN
+				// Large CRT copies are slower on freshly allocated vectors.
+				constexpr auto kBlock = 4096 / sizeof(T);
+				const auto out = vector.data();
+				for (auto i = size_t(0); i < count; i += kBlock) {
+					std::memcpy(
+						static_cast<void*>(out + i),
+						from + i * kWords,
+						std::min(count - i, kBlock) * sizeof(T));
+				}
+#else
+				std::memcpy(
+					static_cast<void*>(vector.data()),
+					from,
+					count * sizeof(T));
+#endif
+				from += count * kWords;
+			}
+			v = std::move(vector);
+			return true;
+		}
 		if (!Reader<Prime>::Has(count, from, end)) {
 			return false;
 		}
