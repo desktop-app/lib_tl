@@ -369,6 +369,7 @@ def readAndGenerate(inputFiles, outputPath, scheme):
   funcsList = []
   typesDict = {}
   singleDataTypes = set()
+  smallTypes = {'int'}
   TypesDict = {}
   typesList = []
   TypeConstructors = {}
@@ -807,13 +808,18 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
       if (isTemplate != ''):
         print('Template types not allowed: "' + resType + '" in line: ' + line)
         continue
-      if (not restype in typesDict):
+      hasData = len(prms) > len(trivialConditions) + len(botsOnlyPrms)
+      if restype not in typesDict:
         typesList.append(restype)
         typesDict[restype] = []
-        if readWriteSection and len(prms) > len(trivialConditions) + len(botsOnlyPrms):
+        if not hasData:
+          smallTypes.add(resType)
+        elif readWriteSection:
           singleDataTypes.add(resType)
       else:
         singleDataTypes.discard(resType)
+        if hasData:
+          smallTypes.discard(resType)
       TypesDict[restype] = resType
       typesDict[restype].append([name, typeid, prmsList, prms, hasFlags, hasFlags64, conditionsList, conditions, trivialConditions, isTemplate, nullablePrms, nullableVectors, botsOnlyPrms])
 
@@ -1029,7 +1035,7 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
 
         dataText += '\t' + fullDataName(name) + '('; # params constructor
         prmsStr = []
-        prmsInit = []
+        fields = []
         for paramName in prmsList:
           if (paramName in trivialConditions or paramName in botsOnlyPrms):
             continue
@@ -1049,7 +1055,7 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
             prmsStr.append('const ' + ptypeFull + ' &' + paramName + '_')
             creatorParams.append('const ' + ptypeFull + ' &' + paramName + '_')
           creatorParamsList.append(paramName + '_')
-          prmsInit.append('_' + paramName + '(' + paramName + '_)')
+          fields.append(paramName)
           if withType:
             writeText += '\t'
           if (paramName in conditions):
@@ -1065,6 +1071,11 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
 
         dataText += ', '.join(prmsStr) + ');\n'
 
+        if readWriteSection:
+          def smallField(key):
+            return prms[key] in smallTypes or (key == hasFlags and not hasFlags64)
+          fields.sort(key=smallField, reverse=True)
+        prmsInit = ['_' + key + '(' + key + '_)' for key in fields]
         defaultBody = ' : ' + ', '.join(defaults) + ' {\n}\n' if defaults else ' = default;\n'
         constructsBodies += fullDataName(name) + '::' + fullDataName(name) + '()' + defaultBody
         constructsBodies += fullDataName(name) + '::' + fullDataName(name) + '(' + ', '.join(prmsStr) + ') : ' + ', '.join(prmsInit) + ' {\n}\n'
@@ -1109,12 +1120,10 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
               constructsBodies += '}\n'
           dataText += '\n'
           dataText += 'private:\n'
-          for paramName in prmsList: # fields declaration
+          for paramName in fields: # fields declaration
             paramType = prms[paramName]
             ptypeFull = fullTypeName(paramType)
-            if (paramName in trivialConditions or paramName in botsOnlyPrms):
-              continue
-            elif (paramName in nullableVectors):
+            if (paramName in nullableVectors):
               dataText += '\t' + optionalInVector(ptypeFull) + ' _' + paramName + ';\n'
             elif (paramName in nullablePrms):
               dataText += '\tstd::optional<' + ptypeFull + '> _' + paramName + ';\n'
