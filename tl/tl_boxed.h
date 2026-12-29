@@ -12,11 +12,20 @@
 
 namespace tl {
 
+class string_type;
+
 template <typename Accumulator>
 struct Writer;
 
 template <typename bare>
 class boxed : public bare {
+	static constexpr auto kMoveViaTemporary
+		= std::is_same_v<bare, string_type>
+		|| (requires { typename bare::ResponseType; }
+			&& std::is_move_constructible_v<bare>
+			&& std::is_move_assignable_v<bare>
+			&& !std::is_trivially_move_assignable_v<bare>);
+
 public:
 	using bare::bare;
 
@@ -32,7 +41,12 @@ public:
 		return *this;
 	}
 	boxed<bare> &operator=(bare &&v) & {
-		static_cast<bare&>(*this) = std::move(v);
+		if constexpr (kMoveViaTemporary) {
+			// A swap in a member assignment must not leave our old buffer in v.
+			static_cast<bare&>(*this) = bare(std::move(v));
+		} else {
+			static_cast<bare&>(*this) = std::move(v);
+		}
 		return *this;
 	}
 
