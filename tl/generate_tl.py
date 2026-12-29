@@ -317,6 +317,13 @@ def readAndGenerate(inputFiles, outputPath, scheme):
   renamedTypes = scheme.get('renamedTypes', {})
   skipLines = scheme.get('skip', [])
   builtinTypes = scheme.get('builtin', [])
+  numericVectors = {
+    'Vector<' + fullTypeName(t) + '>'
+    for t in ('int', 'long', 'double') if t in builtinTypes
+  }
+  def singleNumericVector(prms):
+    return len(prms) == 1 and next(iter(prms.values())) in numericVectors
+
   builtinTemplateTypes = scheme.get('builtinTemplates', [])
   builtinInclude = scheme.get('builtinInclude', '')
   nullableTypes = scheme.get('nullable', [])
@@ -683,6 +690,8 @@ def readAndGenerate(inputFiles, outputPath, scheme):
 
         funcsText += '\ttemplate <typename Accumulator>\n'
         funcsText += '\tvoid write(Accumulator &to) const;\n'; # write method
+        if not nullableVectors and not botsOnlyPrms and singleNumericVector(prms):
+          funcsText += '\t[[nodiscard]] const auto &vectorPayload() const { return _' + prmsList[0] + '; }\n'
         if (isTemplate != ''):
           methodBodies += 'template <typename TQueryType>\n'
           methodBodies += 'template <typename Accumulator>\n'
@@ -1016,6 +1025,11 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
       getters += '\t[[nodiscard]] const ' + fullDataName(name) + ' &c_' + name + '() const;\n'; # const getter
       if optimizeSingleData and withData and not withType:
         getters += '\t[[nodiscard]] const ' + fullDataName(name) + ' &data() const;\n';
+        if readWriteSection and not nullableVectors and not botsOnlyPrms and singleNumericVector(prms):
+          payloadType = fullTypeName(prms[prmsList[0]])
+          getters += '\t[[nodiscard]] const ' + payloadType + ' &vectorPayload() const;\n'
+          constructsBodies += 'const ' + payloadType + ' &' + fullTypeName(restype) + '::vectorPayload() const {\n'
+          constructsBodies += '\treturn data().v' + prmsList[0] + '();\n}\n'
       visitor += '\tcase ' + idPrefix + name + ': return base::match_method(c_' + name + '(), std::forward<Method>(method), std::forward<Methods>(methods)...);\n'
 
       forwards += 'class ' + fullDataName(name) + ';\n'; # data class forward declaration
