@@ -409,6 +409,17 @@ public:
 			v = QByteArray();
 		} else if (last == 1) {
 			v = QByteArray(1, static_cast<char>((first >> 8) & 0xFFU));
+		} else if constexpr (std::is_same_v<Prime, int32>
+				&& (Q_BYTE_ORDER == Q_LITTLE_ENDIAN)) {
+			const auto length = (last == 254) ? (first >> 8) : last;
+			const auto offset = (last == 254) ? 4 : 1;
+			const auto words = (length + offset - 1) / 4;
+			if (!Reader<Prime>::Has(words, from, end)) {
+				return false;
+			}
+			const auto data = reinterpret_cast<const char*>(from - 1);
+			v = QByteArray(data + offset, length);
+			from += words;
 		} else if (last == 2) {
 			v = QByteArray(2, Qt::Uninitialized);
 			v[0] = static_cast<char>((first >> 8) & 0xFFU);
