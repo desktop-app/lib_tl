@@ -17,21 +17,36 @@ class string_type;
 template <typename Accumulator>
 struct Writer;
 
+template <typename T>
+class vector_type;
+
 template <typename bare>
 class boxed : public bare {
-	static constexpr auto kMoveViaTemporary
-		= std::is_same_v<bare, string_type>
-		|| (requires { typename bare::ResponseType; }
-			&& std::is_move_constructible_v<bare>
-			&& std::is_move_assignable_v<bare>
-			&& !std::is_trivially_move_assignable_v<bare>);
+	static constexpr bool MoveViaTemporary() {
+		if constexpr (requires { typename bare::ResponseType; }) {
+			return !std::is_void_v<typename bare::ResponseType>
+				&& std::is_move_constructible_v<bare>
+				&& std::is_move_assignable_v<bare>
+				&& !std::is_trivially_move_assignable_v<bare>;
+		} else {
+			return std::is_same_v<bare, string_type>;
+		}
+	}
 
 public:
 	using bare::bare;
 
 	boxed() = default;
 	boxed(const boxed<bare> &v) = default;
+	boxed(boxed<bare> &&v) = default;
 	boxed<bare> &operator=(const boxed<bare> &v) & = default;
+	boxed<bare> &operator=(boxed<bare> &&v) & = default;
+	boxed<bare> &operator=(boxed<bare> &&v)
+		& noexcept(std::is_nothrow_move_assignable_v<bare>
+			&& std::is_nothrow_move_constructible_v<bare>)
+		requires (MoveViaTemporary()) {
+		return *this = static_cast<bare&&>(v);
+	}
 	boxed(const bare &v) : bare(v) {
 	}
 	boxed(bare &&v) : bare(std::move(v)) {
@@ -41,7 +56,7 @@ public:
 		return *this;
 	}
 	boxed<bare> &operator=(bare &&v) & {
-		if constexpr (kMoveViaTemporary) {
+		if constexpr (MoveViaTemporary()) {
 			// A swap in a member assignment must not leave our old buffer in v.
 			static_cast<bare&>(*this) = bare(std::move(v));
 		} else {
