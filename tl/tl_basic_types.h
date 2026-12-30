@@ -450,7 +450,10 @@ public:
 		Expects(v.size() < 0x1000000);
 
 		const auto size = uint32(v.size());
-		if (size == 0) {
+		if constexpr (std::is_same_v<Accumulator, details::LengthCounter>) {
+			const auto header = (size < 254) ? 1U : 4U;
+			to.length += (header + size + 3U) & ~3U;
+		} else if (size == 0) {
 			Writer<Accumulator>::Put(to, size);
 		} else if (size == 1) {
 			Writer<Accumulator>::Put(to, size
