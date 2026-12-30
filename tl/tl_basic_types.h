@@ -625,6 +625,12 @@ public:
 	template <typename Accumulator>
 	void write(Accumulator &to) const noexcept {
 		Writer<Accumulator>::Put(to, static_cast<int32>(v.size()));
+		if constexpr (requires { Writer<Accumulator>::PutVector(to, v); }) {
+			if (v.size() >= 8) {
+				Writer<Accumulator>::PutVector(to, v);
+				return;
+			}
+		}
 		for (const auto &item : v) {
 			item.write(to);
 		}
