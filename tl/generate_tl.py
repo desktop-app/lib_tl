@@ -318,6 +318,7 @@ def readAndGenerate(inputFiles, outputPath, scheme):
   skipLines = scheme.get('skip', [])
   builtinTypes = scheme.get('builtin', [])
   scalarTypes = set(builtinTypes).intersection({ 'int', 'long', 'double', 'int128', 'int256' })
+  stringTypes = set(builtinTypes).intersection({ 'string', 'bytes' })
   numericVectors = {
     'Vector<' + fullTypeName(t) + '>'
     for t in ('int', 'long', 'double') if t in builtinTypes
@@ -689,16 +690,19 @@ def readAndGenerate(inputFiles, outputPath, scheme):
         if isTemplate == '':
           methodBodies += 'template bool ' + fullTypeName(name) + '::read<' + primeType + '>(const ' + primeType + ' *&from, const ' + primeType + ' *end, ' + typeIdType + ' cons);\n'
 
-        onlyScalars = (not isTemplate and not botsOnlyPrms and not nullablePrms
-          and all(k == hasFlags or k in trivialConditions
-            or (k not in conditionsList and t in scalarTypes)
-            for k, t in prms.items()))
+        plain = not isTemplate and not botsOnlyPrms and not nullablePrms
+        onlyScalars = plain and all(k == hasFlags or k in trivialConditions
+          or (k not in conditionsList and t in scalarTypes)
+          for k, t in prms.items())
         funcsText += '\ttemplate <typename Accumulator>\n'
         funcsText += '\tvoid write(Accumulator &to) const;\n'; # write method
         if not nullableVectors and not botsOnlyPrms and singleNumericVector(prms):
           funcsText += '\t[[nodiscard]] const auto &vectorPayload() const { return _' + prmsList[0] + '; }\n'
         if onlyScalars:
           funcsText += '\tstatic constexpr auto kOnlyScalars = true;\n'
+        elif (plain and len(prms) == 1 and not conditionsList
+            and prms[prmsList[0]] in stringTypes):
+          funcsText += '\t[[nodiscard]] const auto &stringPayload() const { return _' + prmsList[0] + '; }\n'
         writeMethod = ''
         if (isTemplate != ''):
           writeMethod += 'template <typename TQueryType>\n'
