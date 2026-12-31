@@ -975,7 +975,15 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
       dataText += '\tstatic constexpr bool Is() { return std::is_same_v<std::decay_t<Other>, ' + fullDataName(name) + '>; };\n\n'
       creatorParams = []
       creatorParamsList = []
-      readText = ''
+      readFields = []
+      resetText = ''
+      initialValues = {}
+      # For records with optional data in the second flags word, group the
+      # resets of single-constructor fields. Keep absent values empty even
+      # in the field constructor, so only a removed flag needs a reset.
+      trackRemoved = readWriteSection and hasFlags64 and any(
+        int(bit) >= 32 and field not in trivialConditions
+        for field, bit in conditions.items())
       writeText = ''
 
       if (hasFlags != ''):
@@ -1058,15 +1066,27 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
           fields.append(paramName)
           if withType:
             writeText += '\t'
+          fieldRead = '_' + paramName + '.read(from, end)'
           if (paramName in conditions):
+            present = 'v' + paramName + '()'
+            single = paramType in singleDataTypes
             empty = ptypeFull + '()'
-            if paramType in singleDataTypes:
+            if single:
               empty = '::' + creatorNamespaceFull + '::TypeCreator::Absent<' + ptypeFull + '>()'
               defaults.append('_' + paramName + '(' + empty + ')')
-            readText += '\t\t&& (v' + paramName + '() ? _' + paramName + '.read(from, end) : ((_' + paramName + ' = ' + empty + '), true))\n'
+            if trackRemoved and single:
+              flag = 'Flag::f_' + paramName
+              initialValues[paramName] = (
+                '(' + hasFlags + '_.v & ' + flag + ') ? '
+                + paramName + '_ : ' + empty)
+              resetText += '\t\tif (removed & ' + flag + ') _' + paramName + ' = ' + empty + ';\n'
+              readFields.append('(!' + present + ' || ' + fieldRead + ')')
+            else:
+              reset = '((_' + paramName + ' = ' + empty + '), true)'
+              readFields.append('(' + present + ' ? ' + fieldRead + ' : ' + reset + ')')
             writeText += '\tif (const auto v' + paramName + ' = v.v' + paramName + '()) v' + paramName + '->write(to);\n'
           else:
-            readText += '\t\t&& _' + paramName + '.read(from, end)\n'
+            readFields.append(fieldRead)
             writeText += '\tv.v' + paramName + '().write(to);\n'
 
         dataText += ', '.join(prmsStr) + ');\n'
@@ -1075,7 +1095,9 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
           def smallField(key):
             return prms[key] in smallTypes or (key == hasFlags and not hasFlags64)
           fields.sort(key=smallField, reverse=True)
-        prmsInit = ['_' + key + '(' + key + '_)' for key in fields]
+        prmsInit = [
+          '_' + key + '(' + initialValues.get(key, key + '_') + ')'
+          for key in fields]
         defaultBody = ' : ' + ', '.join(defaults) + ' {\n}\n' if defaults else ' = default;\n'
         constructsBodies += fullDataName(name) + '::' + fullDataName(name) + '()' + defaultBody
         constructsBodies += fullDataName(name) + '::' + fullDataName(name) + '(' + ', '.join(prmsStr) + ') : ' + ', '.join(prmsInit) + ' {\n}\n'
@@ -1085,10 +1107,16 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
           dataText += '\t[[nodiscard]] bool read(const ' + primeType + ' *&from, const ' + primeType + ' *end);\n'
 
           constructsBodies += 'bool ' + fullDataName(name) + '::read(const ' + primeType + ' *&from, const ' + primeType + ' *end) {\n'
-          if readText != '':
-            constructsBodies += '\treturn' + readText[4:len(readText)-1] + ';\n'
+          readExpression = '\n\t\t&& '.join(readFields) or 'true'
+          if resetText:
+            # A failed read may have replaced just the first flags word.
+            currentFlags = '_' + hasFlags + '.v'
+            constructsBodies += '\tconst auto previous = ' + currentFlags + ';\n'
+            constructsBodies += '\tconst auto result = ' + readExpression + ';\n'
+            constructsBodies += '\tif (const auto removed = previous & ~' + currentFlags + ') {\n'
+            constructsBodies += resetText + '\t}\n\treturn result;\n'
           else:
-            constructsBodies += '\treturn true;\n'
+            constructsBodies += '\treturn ' + readExpression + ';\n'
           constructsBodies += '}\n'
 
         dataText += '\n'
