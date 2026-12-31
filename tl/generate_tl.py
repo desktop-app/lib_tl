@@ -1387,6 +1387,11 @@ ExternalGenerator tl_to_generator('+  fullTypeName(name) + ' &&request) {\n\
         typesText += '\tusing SingleDataType = NotSingleDataTypePlaceholder;\n';
 
     typesText += '\nprivate:\n'; # private constructors
+    if readWriteSection and optimizeSingleData and withData and not withType:
+      typesText += '\ttemplate <typename> friend class ::tl::vector_type;\n'
+      typesText += '\tstatic ' + fullTypeName(restype) + ' EmptyForVectorRead() {\n'
+      typesText += '\t\treturn ' + fullTypeName(restype) + '(nullptr);\n'
+      typesText += '\t}\n'
     if (withType): # by-type-id constructor
       typesText += '\texplicit ' + fullTypeName(restype) + '(' + typeIdType + ' type);\n'
       methods += fullTypeName(restype) + '::' + fullTypeName(restype) + '(' + typeIdType + ' type) : '

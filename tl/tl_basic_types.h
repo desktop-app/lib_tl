@@ -587,9 +587,12 @@ public:
 			return false;
 		}
 
-		auto vector = QVector<T>(count, T());
-		for (auto &item : vector) {
-			if (!item.read(from, end)) {
+		auto vector = QVector<T>(count, initialValue());
+		// A newly allocated vector is unique, so there is nothing to detach.
+		Q_ASSERT(!count || vector.isDetached());
+		const auto data = const_cast<T*>(vector.constData());
+		for (auto i = 0U; i != count; ++i) {
+			if (!data[i].read(from, end)) {
 				return false;
 			}
 		}
@@ -607,6 +610,15 @@ public:
 	QVector<T> v;
 
 private:
+	// The vector is only published after every placeholder has been read.
+	static T initialValue() {
+		if constexpr (requires { T::EmptyForVectorRead(); }) {
+			return T::EmptyForVectorRead();
+		} else {
+			return T();
+		}
+	}
+
 	explicit vector_type(QVector<T> &&data) noexcept : v(std::move(data)) {
 	}
 

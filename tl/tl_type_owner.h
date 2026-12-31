@@ -36,16 +36,14 @@ private:
 
 class type_owner {
 public:
-	type_owner(type_owner &&other) : _data(base::take(other._data)) {
+	type_owner(type_owner &&other) noexcept
+	: _data(base::take(other._data)) {
 	}
 	type_owner(const type_owner &other) : _data(other._data) {
 		incrementCounter();
 	}
-	type_owner &operator=(type_owner &&other) {
-		if (other._data != _data) {
-			decrementCounter();
-			_data = base::take(other._data);
-		}
+	type_owner &operator=(type_owner &&other) noexcept {
+		setData(base::take(other._data));
 		return *this;
 	}
 	type_owner &operator=(const type_owner &other) {
