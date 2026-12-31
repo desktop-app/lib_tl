@@ -25,8 +25,14 @@ public:
 	boxed<bare> &operator=(const boxed<bare> &v) & = default;
 	boxed(const bare &v) : bare(v) {
 	}
+	boxed(bare &&v) : bare(std::move(v)) {
+	}
 	boxed<bare> &operator=(const bare &v) & {
-		*((bare*)this) = v;
+		static_cast<bare&>(*this) = v;
+		return *this;
+	}
+	boxed<bare> &operator=(bare &&v) & {
+		static_cast<bare&>(*this) = std::move(v);
 		return *this;
 	}
 
