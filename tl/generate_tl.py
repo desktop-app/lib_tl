@@ -317,6 +317,7 @@ def readAndGenerate(inputFiles, outputPath, scheme):
   renamedTypes = scheme.get('renamedTypes', {})
   skipLines = scheme.get('skip', [])
   builtinTypes = scheme.get('builtin', [])
+  scalarTypes = set(builtinTypes).intersection({ 'int', 'long', 'double', 'int128', 'int256' })
   numericVectors = {
     'Vector<' + fullTypeName(t) + '>'
     for t in ('int', 'long', 'double') if t in builtinTypes
@@ -688,25 +689,36 @@ def readAndGenerate(inputFiles, outputPath, scheme):
         if isTemplate == '':
           methodBodies += 'template bool ' + fullTypeName(name) + '::read<' + primeType + '>(const ' + primeType + ' *&from, const ' + primeType + ' *end, ' + typeIdType + ' cons);\n'
 
+        onlyScalars = (not isTemplate and not botsOnlyPrms and not nullablePrms
+          and all(k == hasFlags or k in trivialConditions
+            or (k not in conditionsList and t in scalarTypes)
+            for k, t in prms.items()))
         funcsText += '\ttemplate <typename Accumulator>\n'
         funcsText += '\tvoid write(Accumulator &to) const;\n'; # write method
         if not nullableVectors and not botsOnlyPrms and singleNumericVector(prms):
           funcsText += '\t[[nodiscard]] const auto &vectorPayload() const { return _' + prmsList[0] + '; }\n'
+        if onlyScalars:
+          funcsText += '\tstatic constexpr auto kOnlyScalars = true;\n'
+        writeMethod = ''
         if (isTemplate != ''):
-          methodBodies += 'template <typename TQueryType>\n'
-          methodBodies += 'template <typename Accumulator>\n'
-          methodBodies += 'void ' + fullTypeName(name) + '<TQueryType>::write(Accumulator &to) const {\n'
+          writeMethod += 'template <typename TQueryType>\n'
+          writeMethod += 'template <typename Accumulator>\n'
+          writeMethod += 'void ' + fullTypeName(name) + '<TQueryType>::write(Accumulator &to) const {\n'
         else:
-          methodBodies += 'template <typename Accumulator>\n'
-          methodBodies += 'void ' + fullTypeName(name) + '::write(Accumulator &to) const {\n'
+          writeMethod += 'template <typename Accumulator>\n'
+          writeMethod += 'void ' + fullTypeName(name) + '::write(Accumulator &to) const {\n'
         for k in prmsList:
           if k in conditionsList:
             if not k in trivialConditions:
-              methodBodies += '\tif (_' + hasFlags + '.v & Flag::f_' + k + ') _' + k + '.write(to);\n'
+              writeMethod += '\tif (_' + hasFlags + '.v & Flag::f_' + k + ') _' + k + '.write(to);\n'
           else:
-            methodBodies += '\t_' + k + '.write(to);\n'
-        methodBodies += '}\n'
-        if isTemplate == '':
+            writeMethod += '\t_' + k + '.write(to);\n'
+        writeMethod += '}\n'
+        if onlyScalars:
+          inlineMethods += writeMethod
+        else:
+          methodBodies += writeMethod
+        if not onlyScalars and isTemplate == '':
           methodBodies += 'template void ' + fullTypeName(name) + '::write<' + bufferType + '>(' + bufferType + ' &to) const;\n'
           methodBodies += 'template void ' + fullTypeName(name) + '::write<::tl::details::LengthCounter>(::tl::details::LengthCounter &to) const;\n'
 
