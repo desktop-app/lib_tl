@@ -549,6 +549,19 @@ inline QByteArray utf8(const string_type &v) {
 
 template <typename T>
 class vector_type {
+	static constexpr bool CanCopyNumeric() {
+		if constexpr ((Q_BYTE_ORDER == Q_LITTLE_ENDIAN)
+			&& (std::is_same_v<T, int_type>
+				|| std::is_same_v<T, long_type>
+				|| std::is_same_v<T, double_type>)) {
+			static_assert(std::is_trivially_copyable_v<T>);
+			static_assert(sizeof(T) == sizeof(T::v));
+			return true;
+		} else {
+			return false;
+		}
+	}
+
 public:
 	vector_type() noexcept = default;
 
@@ -561,13 +574,7 @@ public:
 			return false;
 		}
 		const auto count = Reader<Prime>::Get(from, end);
-		if constexpr (std::is_same_v<Prime, int32>
-			&& (Q_BYTE_ORDER == Q_LITTLE_ENDIAN)
-			&& (std::is_same_v<T, int_type>
-				|| std::is_same_v<T, long_type>
-				|| std::is_same_v<T, double_type>)) {
-			static_assert(std::is_trivially_copyable_v<T>);
-			static_assert(sizeof(T) == sizeof(T::v));
+		if constexpr (std::is_same_v<Prime, int32> && CanCopyNumeric()) {
 			constexpr auto kWords = sizeof(T) / sizeof(Prime);
 			if (count > (end - from) / kWords) {
 				return false;
@@ -605,6 +612,11 @@ public:
 		for (const auto &item : v) {
 			item.write(to);
 		}
+	}
+
+	[[nodiscard]] bytes::const_span numericBytes() const noexcept
+		requires (CanCopyNumeric()) {
+		return bytes::make_span(v);
 	}
 
 	QVector<T> v;
